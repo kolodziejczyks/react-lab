@@ -457,6 +457,35 @@ export default function Pipeline() {
       </section>
 
       <section className="section">
+        <h3>Service deployments vs dependency deployments</h3>
+        <p>
+          The stepper below simulates <strong>dependency</strong> deployments — component versions
+          shipping through the registry. <strong>Service</strong> deployments (opbox-web itself,
+          backend services like Hermes) go through the automated pipeline modeled in the
+          "Scheduled host deploys" strip: build → sandbox → canary 0% → 1% → 10% → 100%, with
+          monitoring windows and safety gates. Services run on Kubernetes; Hermes modules are
+          stateless, scale horizontally, and are packaged as Gradle distZips configured via
+          environment variables.
+        </p>
+        <table className="table">
+          <thead>
+            <tr><th></th><th>Dependency deployment</th><th>Service deployment</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>What ships</td><td>One component version (npm package)</td><td>Whole service artifact</td></tr>
+            <tr><td>Trigger</td><td>Developer via Developer Portal</td><td>Automated schedule (3×/business day)</td></tr>
+            <tr><td>Path</td><td>Registry → Test → 0% → 5% → 95%</td><td>Build → sandbox → canary 0% → 1% → 10% → 100%</td></tr>
+            <tr><td>Rollback</td><td>Re-enable previous version (instant)</td><td>Redeploy previous artifact via pipeline</td></tr>
+          </tbody>
+        </table>
+        <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>
+          We also ran Hermes locally as a miniature service deployment: docker compose built the
+          module images and started frontend, consumers, and management — without the canary
+          stages and safety gates of a real pipeline. Details: docs/allegro-deployment-pipeline.md.
+        </p>
+      </section>
+
+      <section className="section">
         <h3>Interactive simulation</h3>
         <p>
           Step one microfrontend through the whole flow. Each stage names the services involved;

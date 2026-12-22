@@ -18,6 +18,41 @@ Study notes verified against the primary source — Allegro's engineering articl
   user group at render time — deployments could reuse that mechanism. Project started Q3 2024;
   the journey took ~2 years.
 
+## Two deployment layers: services vs dependencies
+
+Everything in this document so far describes **dependency deployments** — microfrontend
+components shipping independently through the registry. Allegro also deploys **services**
+(opbox-web itself, backend services like Hermes) through a separate, automated pipeline:
+
+| | Dependency deployment | Service deployment |
+| --- | --- | --- |
+| What ships | One component version (npm package) | A whole service artifact (opbox-web, Hermes module) |
+| Trigger | Developer, via Developer Portal | Automated schedule (opbox-web: 3×/business day) |
+| Path | Registry → Test → Prod 0% → 5% (≥10 min) → 95% | Build → sandbox → canary 0% → 1% → 10% → 100% |
+| Rollback | Re-enable previous version (instant) | Redeploy previous service artifact via the pipeline |
+| In the app | The 9-stage stepper on the Pipeline page | The "Scheduled host deploys" strip |
+
+### Service deployment in practice: Hermes as a case study
+
+Hermes is a set of independently deployable **stateless** services — a good example of the
+service layer (local docs: `C:\code\hermes\docs\docs\deployment\`):
+
+- **Modules**: `hermes-frontend` (REST publishing), `hermes-consumers` (push delivery),
+  `hermes-management` (+ Console SPA). Each is stateless → scale horizontally, ideally one
+  module per host.
+- **Hard dependencies**: Kafka + ZooKeeper (best practice: separate hosts, so Hermes never
+  takes them down with it); Schema Registry for Avro topics.
+- **Packaging**: Gradle `distZip` per module (`./gradlew distZip -Pdistribution`) — exactly the
+  command our Docker builds ran. Modules are also published to **Maven Central**
+  (`pl.allegro.tech.hermes:hermes-frontend` etc.), which is how Allegro extends them as Spring
+  Boot dependencies for their internal deployment (authorization, lifecycle hooks).
+- **Configuration**: Spring Boot externalized config — YAML via `SPRING_CONFIG_LOCATION` or
+  `HERMES_<module>_OPTS`, plus `JAVA_OPTS` (G1 GC, ≥1 GB heap advised). Console is a NodeJS SPA
+  with a mandatory `config.json`.
+- **Our local run** was a miniature service deployment: `docker compose` built the module
+  images (the distZip step) and started all modules + Kafka/ZK — but without the canary stages,
+  monitoring windows, and safety gates of a real service pipeline.
+
 ## Core idea
 
 - Every new version is **disabled by default** — traffic keeps flowing through the previous
