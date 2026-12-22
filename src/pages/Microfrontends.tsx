@@ -1,4 +1,5 @@
 import { useReducer, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Badge, CodeBlock, DemoCard } from '../components/ui';
 
 // ---------------------------------------------------------------------------
@@ -331,6 +332,12 @@ export default function Microfrontends() {
           each environment — and each percentage of users — sees.
         </p>
       </div>
+
+      <p style={{ marginBottom: '1.5rem' }}>
+        <Link to="/pipeline" style={{ color: 'var(--accent)' }}>
+          Next: step through the full Allegro deployment pipeline →
+        </Link>
+      </p>
 
       <section className="section">
         <h3>Why microfrontends?</h3>

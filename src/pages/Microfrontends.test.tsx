@@ -1,6 +1,15 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import Microfrontends from './Microfrontends';
+
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <Microfrontends />
+    </MemoryRouter>,
+  );
+}
 
 function clickButton(name: string | RegExp) {
   fireEvent.click(screen.getByRole('button', { name }));
@@ -12,7 +21,7 @@ function eventLog() {
 
 describe('Microfrontends lab', () => {
   it('starts with both microfrontends on v1.0.0 and only publishing enabled', () => {
-    render(<Microfrontends />);
+    renderPage();
     expect(eventLog().getByText(/Lab initialized/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Publish v2.0.0 to registry' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Deploy latest to Test' })).toBeDisabled();
@@ -22,7 +31,7 @@ describe('Microfrontends lab', () => {
   });
 
   it('ships v2.0.0 through the full flow: publish → test → canary → 95% → 100%', () => {
-    render(<Microfrontends />);
+    renderPage();
     clickButton('Publish v2.0.0 to registry');
     clickButton('Deploy latest to Test');
     clickButton('Start rollout (canary 5%)');
@@ -42,7 +51,7 @@ describe('Microfrontends lab', () => {
   });
 
   it('blocks a broken version at Test validation', () => {
-    render(<Microfrontends />);
+    renderPage();
     clickButton('Publish v2.0.0 to registry');
     fireEvent.click(screen.getByRole('checkbox', { name: /Inject fault/ }));
     clickButton('Deploy latest to Test');
@@ -54,7 +63,7 @@ describe('Microfrontends lab', () => {
   });
 
   it('auto-rolls back when the canary fails its health check', () => {
-    render(<Microfrontends />);
+    renderPage();
     clickButton('Publish v2.0.0 to registry');
     clickButton('Deploy latest to Test');
     clickButton('Start rollout (canary 5%)');
@@ -69,7 +78,7 @@ describe('Microfrontends lab', () => {
   });
 
   it('supports a manual rollback during a rollout', () => {
-    render(<Microfrontends />);
+    renderPage();
     clickButton('Publish v2.0.0 to registry');
     clickButton('Deploy latest to Test');
     clickButton('Start rollout (canary 5%)');
@@ -80,7 +89,7 @@ describe('Microfrontends lab', () => {
   });
 
   it('releases microfrontends independently — OfferCard flow does not affect MarketPanel', () => {
-    render(<Microfrontends />);
+    renderPage();
     clickButton('OfferCard');
     clickButton('Publish v2.0.0 to registry');
     clickButton('Deploy latest to Test');
@@ -96,7 +105,7 @@ describe('Microfrontends lab', () => {
   });
 
   it('resets the lab back to the initial state', () => {
-    render(<Microfrontends />);
+    renderPage();
     clickButton('Publish v2.0.0 to registry');
     clickButton('Reset lab');
 

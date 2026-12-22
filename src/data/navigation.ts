@@ -17,6 +17,7 @@ export const navigation: NavItem[] = [
   { path: '/a11y', label: 'Accessibility', section: 'Quality', description: 'WCAG, semantic HTML, ARIA, keyboard nav' },
   { path: '/performance', label: 'Performance', section: 'Quality', description: 'Memoization, lazy loading, code splitting, Core Web Vitals' },
   { path: '/microfrontends', label: 'Microfrontends', section: 'Architecture', description: 'Independent deployments, version registry, canary rollouts & rollback' },
+  { path: '/pipeline', label: 'Delivery Pipeline', section: 'Architecture', description: 'Allegro flow: publish → VTE → registry → staged prod (0% → 5% → 95%)' },
 ];
 
 export const sections = [...new Set(navigation.map((n) => n.section))];

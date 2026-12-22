@@ -35,7 +35,7 @@ describe('navigation config', () => {
 
   it('covers all core topics', () => {
     const labels = navigation.map((n) => n.label);
-    for (const required of ['JavaScript', 'TypeScript', 'React Core', 'State Management', 'HTML & CSS', 'REST & CORS', 'Testing', 'Accessibility', 'Performance', 'Microfrontends']) {
+    for (const required of ['JavaScript', 'TypeScript', 'React Core', 'State Management', 'HTML & CSS', 'REST & CORS', 'Testing', 'Accessibility', 'Performance', 'Microfrontends', 'Delivery Pipeline']) {
       expect(labels).toContain(required);
     }
   });

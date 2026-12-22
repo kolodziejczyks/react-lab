@@ -13,6 +13,7 @@ const Testing = lazy(() => import('./pages/Testing'));
 const Accessibility = lazy(() => import('./pages/Accessibility'));
 const Performance = lazy(() => import('./pages/Performance'));
 const Microfrontends = lazy(() => import('./pages/Microfrontends'));
+const Pipeline = lazy(() => import('./pages/Pipeline'));
 
 function PageLoader() {
   return <p style={{ color: 'var(--text-muted)' }}>Loading…</p>;
@@ -34,6 +35,7 @@ export default function App() {
           <Route path="a11y" element={<Accessibility />} />
           <Route path="performance" element={<Performance />} />
           <Route path="microfrontends" element={<Microfrontends />} />
+          <Route path="pipeline" element={<Pipeline />} />
           <Route path="*" element={<Home />} />
         </Route>
       </Routes>

@@ -18,6 +18,7 @@ accessibility, performance, and microfrontends.
 | **Accessibility** | Semantic HTML, ARIA, keyboard navigation, forms/labels, WCAG contrast |
 | **Performance** | Core Web Vitals, memoization, code splitting & lazy loading, security basics |
 | **Microfrontends** | Independent deployments, version registry, staged rollouts (canary), health checks & rollback |
+| **Delivery Pipeline** | Allegro's independent deployment flow: Artifactory publish, VTE, registry validation, staged promotion (0% → 5% → 95%), automated host deploys |
 
 Every module includes runnable live demos — not just static code samples.
 
@@ -55,3 +56,7 @@ src/
   App.tsx       routes (lazy-loaded pages)
   App.test.tsx  app smoke tests
 ```
+
+## Study notes
+
+- [Allegro's microfrontend deployment pipeline](docs/allegro-deployment-pipeline.md) — the full independent-deployment flow, services, and environments.
