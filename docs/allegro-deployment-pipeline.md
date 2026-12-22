@@ -1,23 +1,37 @@
 # Allegro's microfrontend deployment pipeline
 
-Study notes based on Allegro's public engineering writing:
+Study notes verified against the primary source — Allegro's engineering article:
 [How we achieved independent deployments in a micro-frontend architecture](https://blog.allegro.tech/2026/08/how-we-achieved-independent-deployments-in-a-micro-frontend-architecture.html)
-(blog.allegro.tech).
+(blog.allegro.tech, 2026-08-03, author: piotr.fryga). Full local copy: `C:\code\allegro-notes\`.
 
 ## Context
 
 - **opbox-web** renders Allegro's entire frontend and runs on Kubernetes across several environments.
-- More than **120 development teams** ship changes into it — without coordinating releases.
-- Independent deployment comes from **versioned dependencies + a central registry + strict
-  environment promotion**, not from a shared release train.
+- **1206 dependencies** (each an independent npm package) maintained by **126 teams**:
+  - *Components* render UI fragments (page header, offers list);
+  - *Plugins* deliver raw JS or top/bottom-of-DOM fragments (tracking scripts, GDPR modal);
+  - *Services* provide client-side communication scripts (e.g. a pub-sub cart counter).
+- Before this project: manual **release trains** twice a day, run by an on-duty Opbox engineer —
+  all authors had to attend, one error blocked everyone, rollbacks blocked the whole train.
+- Attempt #1 (FaaS/serverless components) failed on network overhead and was rolled back by Q2 2024.
+- The winning idea grew out of **A/B testing**: opbox-web already switched component versions per
+  user group at render time — deployments could reuse that mechanism. Project started Q3 2024;
+  the journey took ~2 years.
+
+## Core idea
+
+- Every new version is **disabled by default** — traffic keeps flowing through the previous
+  version until the owner explicitly enables the new one in the Developer Portal.
+- Enabling/disabling is instant (a registry change), so **rollback = re-enable the previous version**.
+- Old versions can be removed later; once removed, a version **cannot be re-enabled** anywhere.
 
 ## Version types (published to Artifactory via GitHub Actions)
 
 | Type | Example | Purpose |
 | --- | --- | --- |
-| Snapshot | `1.0.0-snapshot.1` | Development testing; expires after 30 days |
-| Beta | `1.0.0-beta.1` | A/B testing alternative implementations |
+| Snapshot | `1.0.0-snapshot.1` | Default type; development-environment testing only; expires after 30 days |
 | Full | `1.0.0` | Production-ready; published automatically on merge to `main` |
+| Beta | `1.0.0-beta.1` | A/B testing alternative implementations |
 
 ## The flow
 
@@ -28,82 +42,115 @@ as an immutable, versioned artifact.
 
 ### 2. Install & enable in a VTE (Virtual Test Environment)
 
-- Developer installs the version via the **Developer Portal** (built on Backstage).
-- The **Dependencies Registry** sends a message through **Hermes** (asynchronous message broker)
-  to all **opbox-web** instances.
-- Instances matching the environment download the version from Artifactory and load it into
-  memory; the developer then enables it in the VTE.
-- Runtime dynamic loading raises memory usage, so it is limited to VTEs.
+- Developer installs the version via the **Developer Portal** in their VTE (assigned per team/developer).
+- The **Dependencies Registry** publishes a message via **Hermes** to a topic that **every
+  opbox-web instance listens to**; an instance whose environment matches downloads the version
+  from Artifactory and loads it into memory — live within seconds.
+- Enabling publishes another Hermes message; opbox-web switches the active version and disables
+  the old one.
+- Trade-off: runtime loading grows memory (Node.js cannot easily free imported modules) →
+  **dynamic loading is VTE-only**. Each VTE runs a single opbox-web instance, and a restart
+  reverts to the initial registry state, so no startup-fetching logic was needed.
 
 ### 3. Add the version to the Dependencies Registry
 
-- Developer submits the version via the Developer Portal.
-- The **Dependencies Validator** checks organizational standards (monitoring, performance).
-- On pass, the registry calls the **GitHub API**, triggering a workflow in the opbox-web repo:
-  a new host artifact is built and deployed to the **Test** environment within minutes.
+- Via Developer Portal; the **Dependencies Validator** checks org standards in real time
+  (monitoring configured, no negative performance impact on opbox-web).
+- On pass, the registry calls the **GitHub API** → a workflow in the opbox-web repo builds a new
+  artifact and deploys it to **Test** (allegro.pl.allegrosandbox.pl) within minutes.
+- **On Production, the version only becomes enable-able after the next automated opbox-web
+  deployment** (3× per business day).
 
-### 4. Enable across environments — in strict order
+### 4. Enable across environments — strict order
 
-1. **Test** (allegro.pl.allegrosandbox.pl)
-2. **Production 0%** — internal traffic only, no external users
-3. **Production 5%** — 5% of external traffic; must soak **≥ 10 minutes**
-4. **Production 95%** — full external traffic
+1. **Test** — first externally visible environment (allegrosandbox).
+2. **Production 0%** — internal network only; strictly isolated from other production instances.
+3. **Production 5%** — 5% of external traffic; must stay enabled **≥ 10 minutes** before proceeding.
+4. **Production 95%** — the remaining 95% of traffic, i.e. full production.
 
-Each step is verified with **Opbox Inspector** (confirms which version is actually served) and
-monitored for errors.
+Verification: production environments are reached via the production URL plus an HTTP header;
+**Opbox Inspector** confirms which environment served the page and which component version was
+rendered. All registry changes are **audited** — history is visible in the Developer Portal.
 
-### 5. Automated opbox-web deploys (3× per business day)
+### 5. Automated opbox-web deployments (3× per business day)
 
-1. Build opbox-web with the latest registry → publish to Artifactory
-2. Deploy to **sandbox**
-3. Deploy to **canary 0%** → automated tests + synthetic traffic
-4. Ramp **1%** → **10%**, with 10-minute monitoring windows at each step
-5. If no errors: deploy to **100%** of production
+GitHub Actions workflow, 6 steps:
 
-On errors the pipeline **stops automatically** and notifies the on-call engineer. The canary
-environment is isolated — developers cannot manage component versions there — and mirrors the
-Production 95% configuration.
+1. **Build and publish** — opbox-web with the latest registry, re-verified, published to Artifactory.
+2. **Deploy to sandbox** (allegrosandbox).
+3. **Deploy to Canary 0%** → automatic tests on the critical path + **8 minutes of synthetic
+   traffic** (response latency, rendering times).
+4. **Canary at 1%** — 10-minute monitoring window; auto-advance if clean.
+5. **Canary at 10%** — another 10-minute monitoring window.
+6. **Deploy to Production (100%)** — developers are auto-notified; their new dependency versions
+   become available for activation on Production 0% / ~5% / ~95%.
 
-### 6. Cleanup & rollback
+- **Canary** is isolated: developers cannot manage component versions there; it mirrors the
+  Production 95% configuration.
+- **Safety gates**: before every deployment step the workflow checks for reported outages and
+  allowed deployment hours. The pipeline is continuously monitored — on any error or metric
+  threshold breach it **stops automatically and notifies the Opbox on-call engineer**, who decides
+  whether to rerun from the stopped step.
 
-- A version can be **removed only when no environment uses it** (checked across VTE, Test,
-  Production 0/5/95%).
-- **Rollback = re-enable the previous version** in the affected environment — a configuration
-  change, not a redeploy.
+### 6. Errors monitoring
+
+- Per-project **Developer Portal dashboards**: Grafana (traffic volume, rendering latencies,
+  usage by page URL), Kibana logs, Sentry errors (client- and server-side).
+- **Alerting policy**: rendering errors route **directly to the responsible team's on-call**
+  (previously everything went to the opbox-web on-call, who routed manually).
+
+### 7. Cleanup
+
+- The old version can be removed immediately after deployment or after a rollback window.
+- A version can be deleted **only if no environment uses it**; once deleted it cannot be
+  re-enabled anywhere.
 
 ## Services
 
 | Service | Role |
 | --- | --- |
-| Developer Portal (Backstage) | Central hub: versions, dashboards, error monitoring |
-| Dependencies Registry | Stores dependency versions and their state per environment |
-| Dependencies Validator | Validates versions against organizational standards |
-| Hermes | Async message broker; notifies opbox-web instances of changes |
-| Artifactory | Artifact repository for versioned packages |
-| opbox-web | Host shell rendering the frontend; runs on Kubernetes |
-| GitHub Actions | CI/CD workflows (publish, rebuild, deploy) |
-| Opbox Inspector | Verifies which version each environment serves |
+| Developer Portal (Backstage) | Central hub: version management, dashboards, error monitoring, registry history |
+| Dependencies Registry | Stores opbox-web dependency versions and their state per environment; notifies via Hermes |
+| Dependencies Validator | Validates new versions against organizational standards in real time |
+| Hermes | Async message broker between the registry and opbox-web instances (enable/disable notices) |
+| Artifactory | Artifact repository for versioned npm packages |
+| opbox-web | Host shell rendering the frontend; runs on Kubernetes across environments |
+| GitHub Actions | CI/CD workflows (publish, rebuild, automated deploys) |
+| Opbox Inspector | Verifies which environment/version served a page |
 
 ## Environments
 
 | Environment | Purpose |
 | --- | --- |
-| VTE | Virtual Test Environment; dynamic loading for developer verification |
-| Test | allegrosandbox; first promotion step after registry admission |
+| VTE | Virtual Test Environment; dynamic loading for developer verification (single instance) |
+| Test | allegrosandbox; first externally visible promotion step |
 | Production 0% | Internal users only |
 | Production 5% | Canary slice of external traffic; ≥10 min soak |
 | Production 95% | Full external traffic |
-| Canary | Isolated pre-production validation for automated host deploys |
+| Canary | Isolated; mirrors Prod 95% config; no developer version management |
+
+## By the numbers (at publication)
+
+- 1206 opbox-web dependencies · 126 teams
+- 371 automated opbox-web deployments
+- 2408 registry operations (since April 2026) · 32 207 dynamic VTE installations (since September 2025)
+- Savings: ~40 min per independent deployment + ~15 min per registry change via the portal +
+  ~15 min per VTE installation → **~240 man-days saved in June 2026 alone (≈ 11 FTE)**
+- Developer satisfaction: **8.7/10** ongoing experience (NPS +64), **9.7/10** migration process (NPS +87)
 
 ## Key takeaways
 
+- **New versions are disabled by default** — enabling is instant, which makes rollback a
+  configuration change rather than a redeploy.
 - **Immutable, versioned artifacts** make any version instantly re-deployable.
-- **A central registry + validator** decouple "code merged" from "version allowed to run".
+- **A central registry + validator** decouples "code merged" from "version allowed to run".
 - **Strict promotion order with soak windows** catches errors before they reach everyone.
-- **Rollback is a configuration change** (re-enable the previous version), not a rebuild.
-- **Automation with synthetic traffic** (canary 0% → 1% → 10%) guards the host shell itself.
-- **Runtime loading has costs** (memory) — dynamic loading is limited to VTEs; higher
-  environments get a rebuilt host artifact.
+- **Automated canary deploys** with synthetic traffic, monitoring windows, and safety gates
+  protect the host shell itself.
+- **Runtime dynamic loading costs memory** — Allegro limits it to VTEs; higher environments get
+  a rebuilt host artifact.
+- **Observability per project** (dashboards + direct on-call alerting) is what makes free
+  deployment safe.
 
 ## Try it
 

@@ -288,22 +288,22 @@ function pipelineReducer(state: PipelineState, action: PipelineAction): Pipeline
         case 'idle':
           return withLog({ ...state, host: { ...h, stage: 'sandbox' } }, 'info', '🤖 Scheduled host deploy started (3×/business day): opbox-web built with the latest registry, published to Artifactory, deployed to sandbox.');
         case 'sandbox':
-          return withLog({ ...state, host: { ...h, stage: 'canary0' } }, 'info', '🐤 Deployed to canary 0% — running automated tests + synthetic traffic…');
+          return withLog({ ...state, host: { ...h, stage: 'canary0' } }, 'info', '🐤 Deployed to canary 0% — running automated tests + 8-minute synthetic traffic…');
         case 'canary0':
           if (h.failed) {
-            return withLog({ ...state, host: { ...h, stage: 'halted' } }, 'error', '💥 Synthetic tests failed at canary 0% — deploy halted, on-call notified.');
+            return withLog({ ...state, host: { ...h, stage: 'halted' } }, 'error', '💥 Synthetic tests failed at canary 0% — deploy halted, on-call notified; the Opbox on-call engineer decides whether to rerun from this step.');
           }
-          return withLog({ ...state, host: { ...h, stage: 'ramp1' } }, 'info', '📈 Canary healthy — ramping to 1% of traffic (10-minute monitoring window).');
+          return withLog({ ...state, host: { ...h, stage: 'ramp1' } }, 'info', '📈 Canary 0% checks passed — routing 1% of traffic (10-minute monitoring window).');
         case 'ramp1':
           if (h.failed) {
-            return withLog({ ...state, host: { ...h, stage: 'halted' } }, 'error', '💥 Errors detected at 1% — deploy halted, on-call notified.');
+            return withLog({ ...state, host: { ...h, stage: 'halted' } }, 'error', '💥 Errors detected at 1% — deploy halted, on-call notified; the Opbox on-call engineer decides whether to rerun from this step.');
           }
-          return withLog({ ...state, host: { ...h, stage: 'ramp10' } }, 'info', '📈 1% stable — ramping to 10% (10-minute monitoring window).');
+          return withLog({ ...state, host: { ...h, stage: 'ramp10' } }, 'info', '📈 1% stable after 10 minutes — ramping to 10% (another 10-minute window).');
         case 'ramp10':
           if (h.failed) {
-            return withLog({ ...state, host: { ...h, stage: 'halted' } }, 'error', '💥 Errors detected at 10% — deploy halted, on-call notified.');
+            return withLog({ ...state, host: { ...h, stage: 'halted' } }, 'error', '💥 Errors detected at 10% — deploy halted, on-call notified; the Opbox on-call engineer decides whether to rerun from this step.');
           }
-          return withLog({ ...state, host: { ...h, stage: 'done' } }, 'success', '🎉 No errors — the new opbox-web now serves 100% of production traffic.');
+          return withLog({ ...state, host: { ...h, stage: 'done' } }, 'success', '🎉 No errors — the new opbox-web now serves 100% of production traffic; developers are notified and their new dependency versions become available for activation on Prod 0% / 5% / 95%.');
         case 'done':
         case 'halted':
           return withLog({ ...state, host: { ...h, stage: 'idle' } }, 'info', 'Host deploy pipeline reset — ready for the next scheduled run.');
@@ -417,9 +417,9 @@ export default function Pipeline() {
       <div className="page-header">
         <h2>Allegro's microfrontend deployment pipeline</h2>
         <p>
-          opbox-web renders Allegro's entire frontend, and 120+ teams ship into it independently.
-          This page maps the real flow published on the Allegro tech blog, then lets you step
-          through it yourself. New to registries and canaries? Start with the{' '}
+          opbox-web renders Allegro's entire frontend — 1206 dependencies maintained by 126 teams,
+          each shipping independently. This page maps the real flow published on the Allegro tech
+          blog, then lets you step through it yourself. New to registries and canaries? Start with the{' '}
           <Link to="/microfrontends" style={{ color: 'var(--accent)' }}>
             Microfrontends module
           </Link>{' '}
@@ -432,11 +432,16 @@ export default function Pipeline() {
         <ol style={{ marginLeft: '1.25rem', marginBottom: '0.75rem' }}>
           <li><strong>Publish</strong> — merge to main; GitHub Actions builds and publishes an immutable version to Artifactory (snapshot / beta / full).</li>
           <li><strong>VTE</strong> — install via the Developer Portal; the Dependencies Registry notifies opbox-web instances through Hermes; the version loads dynamically and is enabled in a Virtual Test Environment.</li>
-          <li><strong>Registry admission</strong> — the Dependencies Validator checks org standards; on pass, a GitHub API call triggers an opbox-web rebuild deployed to Test.</li>
-          <li><strong>Staged promotion, in strict order</strong> — Test → Production 0% (internal) → Production 5% (≥10 min soak) → Production 95% (full traffic), verified with Opbox Inspector.</li>
-          <li><strong>Automated host deploys</strong> — 3×/business day: sandbox → canary 0% (synthetic tests) → 1% → 10% → 100%, auto-halting and paging on-call on errors.</li>
+          <li><strong>Registry admission</strong> — the Dependencies Validator checks org standards; on pass, a GitHub API call triggers an opbox-web rebuild deployed to Test within minutes. On Production, the version becomes enable-able only after the next automated opbox-web deploy (3×/business day).</li>
+          <li><strong>Staged promotion, in strict order</strong> — Test → Production 0% (internal) → Production 5% (≥10 min soak) → Production 95% (full traffic), verified with Opbox Inspector. New versions are disabled by default until explicitly enabled.</li>
+          <li><strong>Automated host deploys</strong> — 3×/business day: build → sandbox → canary 0% (auto tests + 8-min synthetic traffic) → 1% → 10% (10-min monitoring windows) → 100%. Safety gates check outages and deployment hours; any error auto-halts the pipeline and notifies the Opbox on-call engineer.</li>
           <li><strong>Cleanup & rollback</strong> — old versions removable only when unused in every environment; rollback = re-enable the previous version.</li>
         </ol>
+        <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>
+          By the numbers (at publication): 1206 dependencies · 126 teams · 371 automated deploys ·
+          32 207 dynamic VTE installations · ~240 man-days saved in June 2026 alone · developer
+          satisfaction 8.7/10.
+        </p>
         <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>
           Source:{' '}
           <a
@@ -581,7 +586,7 @@ export default function Pipeline() {
               </Badge>
             </div>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
-              opbox-web: sandbox → canary 0% (synthetic tests) → 1% → 10% (10-min windows) → 100% · auto-halts and pages on-call on errors
+              opbox-web: build → sandbox → canary 0% (auto tests + 8-min synthetic traffic) → 1% → 10% (10-min windows) → 100% · safety gates + auto-halt with Opbox on-call notification
             </div>
             <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
               <button className="btn btn-secondary" onClick={() => dispatch({ type: 'HOST_ADVANCE' })}>
@@ -634,6 +639,7 @@ export default function Pipeline() {
       <section className="section">
         <h3>Key takeaways</h3>
         <ul>
+          <li><strong>New versions are disabled by default</strong> — traffic stays on the previous version until someone explicitly enables the new one; that is what makes rollback instant.</li>
           <li><strong>Immutable versioned artifacts</strong> — any version can be re-enabled instantly.</li>
           <li><strong>A central registry + validator</strong> decouples "code merged" from "version allowed to run".</li>
           <li><strong>Strict promotion order with soak windows</strong> catches errors before they reach everyone.</li>
